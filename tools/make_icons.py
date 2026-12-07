@@ -4,12 +4,13 @@
 想换颜色就改下面的 COLOR_A / COLOR_B，然后重跑这个脚本。
 """
 
+import os
 from PIL import Image, ImageDraw
 
 COLOR_A = (76, 124, 243)    # 左上：蓝
 COLOR_B = (142, 78, 198)    # 右下：紫
 
-OUT_DIR = r"E:\DeepSeekHarnessWork\NKtab\icons"
+OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "icons")
 SIZES = [16, 48, 128]
 SS = 8                      # 超采样倍数，画大再缩小，边缘更干净
 

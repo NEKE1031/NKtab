@@ -5,9 +5,10 @@
 想改图上色块的大小，改下面 VARIANTS 里的数字，然后重新跑一次。
 """
 
+import os
 from PIL import Image, ImageDraw, ImageFont
 
-OUT = r"E:\DeepSeekHarnessWork\NKtab\tools\长方形预览.png"
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "长方形预览.png")
 
 # (标题, 宽, 高, 圆角)
 VARIANTS = [

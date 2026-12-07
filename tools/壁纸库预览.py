@@ -14,11 +14,13 @@ import re
 from PIL import Image, ImageDraw, ImageFont
 
 # ---------- 输出 ----------
-OUT = r"E:\DeepSeekHarnessWork\NKtab\tools\壁纸库预览.png"
-WP_DIR = r"E:\DeepSeekHarnessWork\NKtab\wallpapers"
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+OUT = os.path.join(HERE, "壁纸库预览.png")
+WP_DIR = os.path.join(ROOT, "wallpapers")
 
 # 直接从 storage.js 里读 BUILTIN_WALLPAPERS，免得两边对不上
-STORAGE_JS = r"E:\DeepSeekHarnessWork\NKtab\storage.js"
+STORAGE_JS = os.path.join(ROOT, "storage.js")
 
 # 面板是有滚动条的，预览图里只画前这么多格
 SHOW_MAX = 16

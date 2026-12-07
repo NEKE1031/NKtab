@@ -33,7 +33,7 @@ except Exception:
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, "..", "wallpapers")
-LIB = r"G:\steam\steamapps\workshop\content\431960"
+LIB = os.environ.get("WE_WORKSHOP_DIR", r"C:\Program Files (x86)\Steam\steamapps\workshop\content\431960")
 
 MAX_SIDE = 2560
 QUALITY = 88

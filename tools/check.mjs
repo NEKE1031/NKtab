@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-const DIR = "E:\\DeepSeekHarnessWork\\NKtab\\";
+const DIR = new URL("../", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 const html = readFileSync(DIR + "newtab.html", "utf8");
 const js = readFileSync(DIR + "newtab.js", "utf8");
 const css = readFileSync(DIR + "newtab.css", "utf8");
