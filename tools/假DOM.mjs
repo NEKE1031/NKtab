@@ -57,7 +57,9 @@ export function makeElement(tag = "div", id = "") {
     textContent: "",
     innerHTML: "",
     value: "",
+    checked: false,
     hidden: false,
+    disabled: false,
     focused: false,
     type: "",
     // 侧栏轮播会读这个
@@ -184,6 +186,7 @@ export function makeElement(tag = "div", id = "") {
   // 点搜索记录里的一条会调 form.requestSubmit()，当提交处理一遍
   if (String(tag).toLowerCase() === "form") {
     node.requestSubmit = () => node.fire("submit", {});
+    node.reset = () => {};
   }
   // <dialog> 那三个：newtab.js 靠 open 判断要不要 showModal()
   node.open = false;
@@ -323,6 +326,10 @@ export function mountFakePage() {
     ["recent-filter", "input"],
     ["recent-view", "div"],
     ["recent-list", "ul"],
+    ["recent-pager", "div"],
+    ["recent-prev", "button"],
+    ["recent-page", "span"],
+    ["recent-next", "button"],
     ["recent-count", "span"],
     ["recent-clear", "button"],
   ]) {

@@ -23,6 +23,7 @@
 
   --text: #ffffff;
   --shadow: 0 6px 20px rgba(0, 0, 0, .35);
+  --bg-dim: 0.22;
 }
 
 * { box-sizing: border-box; }
@@ -68,7 +69,36 @@ body {
   content: "";
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, .22);
+  background: rgba(0, 0, 0, var(--bg-dim));
+}
+
+/* ---------- 顶部极简时钟 ---------- */
+
+.clock {
+  flex: none;
+  text-align: center;
+  user-select: none;
+  margin-bottom: -2vh;
+  text-shadow: 0 4px 18px rgba(0, 0, 0, .38);
+}
+
+.clock[hidden] {
+  display: none;
+}
+
+.clock__time {
+  font-size: clamp(40px, 5.2vw, 56px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock__date {
+  margin-top: 6px;
+  font-size: 13px;
+  letter-spacing: 1px;
+  opacity: .8;
 }
 
 /* ---------- 主区域 ---------- */
@@ -527,7 +557,38 @@ body {
   filter: none;
 }
 
-/* ---------- 换背景按钮 ---------- */
+/* ---------- 换背景与设置按钮 ---------- */
+
+.settings-btn {
+  position: fixed;
+  right: 124px;
+  bottom: 20px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 14px;
+  font-family: inherit;
+  font-size: 13px;
+  color: #fff;
+  background: rgba(20, 24, 34, .5);
+  border: 1px solid rgba(255, 255, 255, .2);
+  border-radius: 999px;
+  cursor: pointer;
+  opacity: .45;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: opacity .2s, background .2s, transform .2s;
+}
+
+.settings-btn svg { width: 16px; height: 16px; }
+
+.settings-btn:hover {
+  opacity: 1;
+  background: rgba(20, 24, 34, .72);
+  transform: translateY(-2px);
+}
 
 .wallpaper-btn {
   position: fixed;
@@ -990,7 +1051,8 @@ body.dragging::after {
   text-overflow: ellipsis;
 }
 
-/* 删除键：平时透明（但**占着位**，不然鼠标移上去整行会跳一下），hover 才显形 */
+/* 加入首页色块 & 删除键：平时透明（占着位不跳动），hover 才显形 */
+.recent__pin,
 .recent__del {
   flex: none;
   display: grid;
@@ -1010,11 +1072,14 @@ body.dragging::after {
   transition: opacity .14s ease, background .14s ease, color .14s ease;
 }
 
+.recent__item:hover .recent__pin,
+.recent__pin:focus-visible,
 .recent__item:hover .recent__del,
 .recent__del:focus-visible {
   opacity: 1;
 }
 
+.recent__pin:hover,
 .recent__del:hover {
   color: #fff;
   background: rgba(255, 255, 255, .16);
@@ -1026,6 +1091,64 @@ body.dragging::after {
   font-size: 11.5px;
   line-height: 1.65;
   color: rgba(255, 255, 255, .42);
+}
+
+/* 翻页栏：超过一页时显示，上一页 / 页码 / 下一页 */
+.recent__pager {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+}
+
+.recent__pager[hidden] {
+  display: none;
+}
+
+.recent__page-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: rgba(255, 255, 255, .75);
+  background: rgba(255, 255, 255, .08);
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, opacity .15s ease;
+}
+
+.recent__page-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.recent__page-btn:hover:not(:disabled) {
+  color: #fff;
+  background: rgba(255, 255, 255, .18);
+}
+
+.recent__page-btn:active:not(:disabled) {
+  transform: scale(.94);
+}
+
+.recent__page-btn:disabled {
+  opacity: .28;
+  cursor: default;
+}
+
+.recent__page-num {
+  flex: 1 1 auto;
+  text-align: center;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, .56);
 }
 
 /* 底下一行：一共几条 + 全清 */
@@ -1393,6 +1516,119 @@ body.dragging::after {
 @keyframes toast-in {
   from { opacity: 0; transform: translate(-50%, 8px); }
   to   { opacity: 1; transform: translate(-50%, 0); }
+}
+
+/* 自定义搜索引擎菜单里的行与添加按钮 */
+.engine-menu__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.engine-menu__row .engine-menu__item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.engine-menu__del {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: rgba(255, 255, 255, .45);
+  font-size: 14px;
+  background: none;
+  cursor: pointer;
+  transition: color .14s, background .14s;
+}
+
+.engine-menu__del:hover {
+  color: #fff;
+  background: rgba(229, 72, 77, .75);
+}
+
+.engine-menu__add {
+  width: 100%;
+  margin-top: 4px;
+  padding: 7px 10px;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, .1);
+  border-radius: 0 0 9px 9px;
+  color: rgba(255, 255, 255, .7);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  background: none;
+  cursor: pointer;
+  transition: color .14s, background .14s;
+}
+
+.engine-menu__add:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, .1);
+}
+
+/* 壁纸库里的背景暗度滑条 */
+.wp__dim {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: #a9afbd;
+  background: #1a1d24;
+}
+
+.wp__range {
+  flex: 1 1 auto;
+  accent-color: #5b8def;
+  cursor: pointer;
+}
+
+.wp__dim-val {
+  width: 36px;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #f2f3f5;
+}
+
+/* 设置弹窗 */
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  color: #f2f3f5;
+  background: #1a1d24;
+  cursor: pointer;
+}
+
+.setting-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #5b8def;
+  cursor: pointer;
+}
+
+.setting-block {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #1a1d24;
+}
+
+.setting-btns {
+  display: flex;
+  gap: 10px;
 }
 
 /* ---------- 滚动条 ---------- */

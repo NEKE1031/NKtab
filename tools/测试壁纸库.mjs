@@ -125,5 +125,30 @@ check(
   existsSync(fileURLToPath(new URL("更新桌面壁纸.bat", import.meta.url)))
 );
 
+// ---- 7. 背景暗度 / 时钟偏好 / 自定义引擎 / 配置导入导出 ----------------------
+reset();
+check("默认背景暗度是 0.22", (await S.getBgDim()) === 0.22);
+check("背景暗度超过上限会夹到 0.7", (await S.setBgDim(0.95)) === 0.7);
+check("背景暗度低于下限会夹到 0", (await S.setBgDim(-0.5)) === 0);
+check("背景暗度正常读写", (await S.setBgDim(0.35)) === 0.35 && (await S.getBgDim()) === 0.35);
+
+check("默认开启顶部时钟", (await S.getShowClock()) === true);
+await S.setShowClock(false);
+check("关闭顶部时钟能存住", (await S.getShowClock()) === false);
+
+const ce = await S.addCustomEngine({ name: "MDN", query: "https://developer.mozilla.org/search?q={q}", mark: "M" });
+check("自定义引擎能存能读", (await S.getCustomEngines()).some((e) => e.id === ce.id));
+
+const exported = await S.exportConfig();
+check("导出的配置包含书签和偏好", Array.isArray(exported.bookmarks) && exported.bgDim === 0.35 && exported.showClock === false);
+
+await S.setBgDim(0.1);
+await S.setShowClock(true);
+await S.removeCustomEngine(ce.id);
+await S.importConfig(exported);
+check("导入配置后暗度恢复", (await S.getBgDim()) === 0.35);
+check("导入配置后时钟开关恢复", (await S.getShowClock()) === false);
+check("导入配置后自定义引擎恢复", (await S.getCustomEngines()).some((e) => e.id === ce.id));
+
 console.log(failed ? `\n${failed} 项没过` : "\n全部通过");
 process.exit(failed ? 1 : 0);

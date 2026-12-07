@@ -12,7 +12,16 @@
  *   node tools\测试搜索.mjs
  */
 
-import { ENGINES, DEFAULT_ENGINE, findEngine, engineQuery, looksLikeAddress, targetFor } from "../search.js";
+import {
+  ENGINES,
+  DEFAULT_ENGINE,
+  allEngines,
+  findEngine,
+  engineQuery,
+  looksLikeAddress,
+  targetFor,
+  validateCustomEngine,
+} from "../search.js";
 import { mountFakePage, makeElement, reloadNewtab, sleep } from "./假DOM.mjs";
 
 /* ---------------- 纯函数那一半 ---------------- */
@@ -64,6 +73,22 @@ expect(
   "看着像网址但带空格 -> 还是搜索",
   targetFor("怎么用 github.com", "bing").startsWith("https://www.bing.com/search"),
   true
+);
+
+// 自定义引擎纯逻辑
+const badNoQ = validateCustomEngine({ name: "GitHub", query: "https://github.com/search" });
+expect("缺少 {q} 的模板不通过", badNoQ.ok, false);
+const badScheme = validateCustomEngine({ name: "坏的", query: "javascript:{q}" });
+expect("非 http(s) 协议不通过", badScheme.ok, false);
+const goodCustom = validateCustomEngine({ name: "GitHub", query: "https://github.com/search?q={q}" });
+expect("合法自定义引擎通过", goodCustom.ok, true);
+expect("未填记号自动取首字母大写", goodCustom.engine.mark, "G");
+const customList = [{ id: "c_gh", ...goodCustom.engine, custom: true }];
+expect("合并后包含自定义引擎", allEngines(customList).length, ENGINES.length + 1);
+expect(
+  "自定义引擎能正确拼搜索地址",
+  targetFor("nktab", "c_gh", customList),
+  "https://github.com/search?q=nktab"
 );
 
 /* ---------------- 假环境 ---------------- */

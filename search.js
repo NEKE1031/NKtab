@@ -18,14 +18,44 @@ export const ENGINES = [
 
 export const DEFAULT_ENGINE = "bing";
 
+/** 合并内置引擎和用户自定义的引擎（过滤掉不合法的项）。 */
+export function allEngines(custom = []) {
+  const extra = (Array.isArray(custom) ? custom : []).filter(
+    (e) => e && e.id && e.name && typeof e.query === "string" && e.query.includes("{q}")
+  );
+  return [...ENGINES, ...extra];
+}
+
+/** 校验并整理用户填写的自定义搜索引擎。不合法返回 { ok: false, error }。 */
+export function validateCustomEngine({ name, query, mark } = {}) {
+  const cleanName = String(name || "").trim();
+  const cleanQuery = String(query || "").trim();
+  if (!cleanName) return { ok: false, error: "给这个搜索引擎起个名字吧" };
+  if (!/^https?:\/\/\S+$/i.test(cleanQuery)) {
+    return { ok: false, error: "搜索地址需要以 http:// 或 https:// 开头，且不能含空格" };
+  }
+  if (!cleanQuery.includes("{q}")) {
+    return { ok: false, error: "搜索地址里需要包含 {q} 作为关键词占位符" };
+  }
+  const cleanMark = String(mark || "").trim().slice(0, 2) || cleanName.slice(0, 1).toUpperCase();
+  return {
+    ok: true,
+    engine: {
+      name: cleanName.slice(0, 20),
+      query: cleanQuery,
+      mark: cleanMark,
+    },
+  };
+}
+
 /** 按 id 找一个引擎；找不到返回 null（调用方决定怎么兜底）。 */
-export function findEngine(id) {
-  return ENGINES.find((item) => item.id === id) || null;
+export function findEngine(id, custom = []) {
+  return allEngines(custom).find((item) => item.id === id) || null;
 }
 
 /** 把关键词拼成要打开的地址。id 不认识就退回默认引擎。 */
-export function engineQuery(id, text) {
-  const engine = findEngine(id) || findEngine(DEFAULT_ENGINE);
+export function engineQuery(id, text, custom = []) {
+  const engine = findEngine(id, custom) || findEngine(DEFAULT_ENGINE);
   return engine.query.replace("{q}", encodeURIComponent(text));
 }
 
@@ -47,12 +77,12 @@ export function looksLikeAddress(text) {
  * 两种可能：像网址就直接去那个网址（缺协议头就补 https://），
  * 否则拿当前选的引擎搜。
  */
-export function targetFor(text, engineId) {
+export function targetFor(text, engineId, custom = []) {
   const query = String(text || "").trim();
   if (!query) return "";
 
   if (looksLikeAddress(query)) {
     return query.includes("://") ? query : "https://" + query;
   }
-  return engineQuery(engineId, query);
+  return engineQuery(engineId, query, custom);
 }

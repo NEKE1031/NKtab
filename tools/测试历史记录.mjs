@@ -27,6 +27,7 @@ import {
   loadRecent,
   normalizeItems,
   pickItems,
+  slicePage,
   sortRecent,
 } from "../history.js";
 import { mountFakePage, reloadNewtab, removeBrowserHistory, setBrowserHistory, sleep } from "./假DOM.mjs";
@@ -159,6 +160,25 @@ expect("多个词是并且（都命中才留）", pickItems(pool, "github issue"
 expect("多个词缺一个就不留", pickItems(pool, "github bilibili").length, 0);
 expect("没命中就是空", pickItems(pool, "根本没有").length, 0);
 
+// 分页切片
+const ten = Array.from({ length: 10 }, (_, i) => ({ url: `https://p${i}.cn` }));
+const p1 = slicePage(ten, 1, 6);
+expect("第一页 6 条", p1.items.length, 6);
+expect("第一页页码", p1.page, 1);
+expect("总共 2 页", p1.totalPages, 2);
+expect("第一页没有上一页", p1.hasPrev, false);
+expect("第一页有下一页", p1.hasNext, true);
+const p2 = slicePage(ten, 2, 6);
+expect("第二页剩 4 条", p2.items.length, 4);
+expect("第二页开头是第 7 条", p2.items[0].url, "https://p6.cn");
+expect("第二页有上一页", p2.hasPrev, true);
+expect("第二页没有下一页", p2.hasNext, false);
+expect("页码超界自动夹回最后一页", slicePage(ten, 99, 6).page, 2);
+expect("页码小于 1 自动夹回第一页", slicePage(ten, 0, 6).page, 1);
+const emptyPage = slicePage([], 3, 6);
+expect("空列表总页数至少 1", emptyPage.totalPages, 1);
+expect("空列表页码回到 1", emptyPage.page, 1);
+
 /* ---------------- 假环境 ---------------- */
 
 const page = mountFakePage();
@@ -185,6 +205,10 @@ await import("../newtab.js");
 await sleep(80); // start() 是异步的：先读历史再画，等它落定
 
 const list = stubs.get("recent-list");
+const pagerEl = stubs.get("recent-pager");
+const prevBtn = stubs.get("recent-prev");
+const pageEl = stubs.get("recent-page");
+const nextBtn = stubs.get("recent-next");
 const countEl = stubs.get("recent-count");
 const filterEl = stubs.get("recent-filter");
 const clearBtn = stubs.get("recent-clear");
@@ -207,6 +231,7 @@ expect("最新的排最前面", urls()[0], "https://www.bilibili.com/video/BV1")
 expect("最旧的排最后", urls()[4], "https://example.com/old");
 expectTrue("chrome:// 没混进来", !urls().some((u) => u.startsWith("chrome://")));
 expect("一共几条写在底部", countEl.textContent, "最近 5 条");
+expect("一页装得下时翻页栏藏起来", pagerEl.hidden, true);
 
 expect("分组标题有三个", dayHeads().length, 3);
 expect("第一个分组标题", dayHeads()[0].textContent, "今天");
@@ -256,9 +281,9 @@ await sleep(60);
 expect("刷新读到了新的一条", rows().length, 5);
 expect("新的一条排在最前面", urls()[0], "https://new.example/x");
 
-/* ---------------- 只摆最近 6 条 ---------------- */
+/* ---------------- 翻页（每页 6 条） ---------------- */
 
-// 再塞 4 条新的，凑到 9 条可显示的（超过上限）
+// 再塞 4 条新的，凑到 9 条可显示的（超过一页，分成 2 页：6 + 3）
 for (const [i, h] of [5, 6, 7, 8].entries()) {
   fake.items.push(visit(`https://bulk${i}.example/p${i}`, `多出来的一条 ${i}`, h * 60 * 60 * 1000));
 }
@@ -269,29 +294,89 @@ await sleep(60);
 const loaded = normalizeItems(fake.items).length;
 expect("可显示的条目有 9 条（chrome:// 那条不算）", loaded, 9);
 
-expect("再多也只摆 6 条", rows().length, RECENT_SHOWN);
-expect("底部写的是「最近几条」", countEl.textContent, "最近 6 条");
-expectTrue("最旧的那条没被摆出来", !urls().includes("https://www.zhihu.com/question/1"));
+expect("第一页摆 6 条", rows().length, RECENT_SHOWN);
+expect("多页时底部写总数", countEl.textContent, `共 ${loaded} 条`);
+expect("多页时翻页栏显示", pagerEl.hidden, false);
+expect("页码显示 1 / 2", pageEl.textContent, "1 / 2");
+expect("第一页上一页禁用", prevBtn.disabled, true);
+expect("第一页下一页可用", nextBtn.disabled, false);
+expectTrue("第一页还没摆到最旧的那条", !urls().includes("https://example.com/old"));
 expect("最上面还是最新的", urls()[0], "https://new.example/x");
 
-// 但过滤是在「读回来的那一批」里找，所以第 7 条以后照样找得到
+// 点下一页 -> 看到剩下 3 条，包含更早的记录
+nextBtn.fire("click", {});
+await sleep(10);
+expect("第二页摆剩下 3 条", rows().length, 3);
+expect("页码变成 2 / 2", pageEl.textContent, "2 / 2");
+expect("第二页上一页可用", prevBtn.disabled, false);
+expect("第二页下一页禁用", nextBtn.disabled, true);
+expectTrue("第二页翻到了最旧的那条", urls().includes("https://example.com/old"));
+
+// 点上一页 -> 回到第一页
+prevBtn.fire("click", {});
+await sleep(10);
+expect("点上一页回到第一页", pageEl.textContent, "1 / 2");
+expect("第一页重新摆 6 条", rows().length, RECENT_SHOWN);
+
+// 键盘 ← / → 翻页
+const panelEl = globalThis.document.querySelector(".panel");
+panelEl.fire("keydown", { key: "ArrowRight" });
+await sleep(10);
+expect("键盘右箭头翻到第二页", pageEl.textContent, "2 / 2");
+panelEl.fire("keydown", { key: "ArrowLeft" });
+await sleep(10);
+expect("键盘左箭头回到第一页", pageEl.textContent, "1 / 2");
+
+// 加入首页色块（不重复加）
+const gridEl = stubs.get("grid");
+const tilesBefore = gridEl.querySelectorAll(".tile").length;
+rows()[0].querySelector(".recent__pin").fire("click", {});
+await sleep(40);
+expect("点＋能把历史条目加入首页色块", gridEl.querySelectorAll(".tile").length, tilesBefore + 1);
+rows()[0].querySelector(".recent__pin").fire("click", {});
+await sleep(40);
+expect("重复点＋不会重复添加同一个网址", gridEl.querySelectorAll(".tile").length, tilesBefore + 1);
+
+// 过滤：无论停在第几页，输入关键字都从第一页开始看
+nextBtn.fire("click", {});
+await sleep(10);
 filterEl.value = "很旧";
 filterEl.fire("input", {});
 await sleep(10);
-expect("过滤能翻到上限以外的旧条目", rows().length, 1);
+expect("过滤能翻到后面的旧条目", rows().length, 1);
 expect("找到的就是那条旧的", urls()[0], "https://example.com/old");
+expect("过滤只剩一页时翻页栏藏起来", pagerEl.hidden, true);
 
-// 命中数超过上限时，底部写成「摆了几条 / 一共命中几条」
+// 命中数超过一页时，照样能翻页
 filterEl.value = "https";
 filterEl.fire("input", {});
 await sleep(10);
-expect("命中多于上限也只摆 6 条", rows().length, RECENT_SHOWN);
-expect("底部写成 x / y 条", countEl.textContent, `6 / ${loaded} 条`);
+expect("命中多于一页先摆 6 条", rows().length, RECENT_SHOWN);
+expect("底部写找到几条", countEl.textContent, `找到 ${loaded} 条`);
+expect("过滤结果多页时翻页栏显示", pagerEl.hidden, false);
+expect("过滤结果第一页页码", pageEl.textContent, "1 / 2");
+nextBtn.fire("click", {});
+await sleep(10);
+expect("过滤结果也能翻到第二页", rows().length, 3);
+expect("过滤结果第二页页码", pageEl.textContent, "2 / 2");
 
 filterEl.value = "";
 filterEl.fire("input", {});
 await sleep(10);
-expect("关键字清掉就回到 6 条", rows().length, RECENT_SHOWN);
+expect("关键字清掉回到第一页 6 条", rows().length, RECENT_SHOWN);
+expect("页码回到 1 / 2", pageEl.textContent, "1 / 2");
+
+// 在第二页把该页所有条目删光 -> 自动退回第一页且藏起翻页栏
+nextBtn.fire("click", {});
+await sleep(10);
+expect("删之前在第二页", pageEl.textContent, "2 / 2");
+while (rows().length > 0 && pageEl.textContent === "2 / 2") {
+  rows()[0].querySelector(".recent__del").fire("click", {});
+  await sleep(30);
+}
+expect("第二页删空后自动退回第一页", pageEl.textContent, "1 / 1");
+expect("只剩一页时翻页栏自动藏起", pagerEl.hidden, true);
+expect("第一页 6 条完整显示", rows().length, RECENT_SHOWN);
 
 // 清空要点两下：第一下只是问一句
 clearBtn.fire("click", {});

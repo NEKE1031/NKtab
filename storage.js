@@ -390,10 +390,9 @@ export async function getWallpaperImage(id) {
   return (await read("local", WALLPAPER_IMG_PREFIX + id, "")) || "";
 }
 
-/** 把一张图片文件收进壁纸库，返回它的 id。 */
+/** 把一张图片文件收进壁纸库，返回它的 id。只读一次、只解码一次。 */
 export async function addWallpaperFromFile(file) {
-  const big = await prepareWallpaper(file);
-  const thumb = await prepareWallpaperThumb(file);
+  const { big, thumb } = await prepareWallpaperPair(file);
 
   const id = newId();
   await write("local", WALLPAPER_IMG_PREFIX + id, big);
@@ -555,6 +554,170 @@ export async function setSearchEngine(id) {
 }
 
 /* ------------------------------------------------------------------ *
+ * 自定义搜索引擎
+ * ------------------------------------------------------------------ */
+
+const CUSTOM_ENGINES_KEY = "nk.search.custom";
+
+/** 用户自己加的搜索引擎清单。 */
+export async function getCustomEngines() {
+  const list = await read("sync", CUSTOM_ENGINES_KEY, []);
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (e) => e && e.id && e.name && typeof e.query === "string" && e.query.includes("{q}")
+  );
+}
+
+/** 加一个自定义搜索引擎，返回新条目。 */
+export async function addCustomEngine({ name, query, mark }) {
+  const list = await getCustomEngines();
+  const item = {
+    id: "c_" + newId(),
+    name: String(name || "").trim().slice(0, 20),
+    query: String(query || "").trim(),
+    mark: String(mark || "").trim().slice(0, 2) || String(name || "?").trim().slice(0, 1).toUpperCase(),
+    custom: true,
+  };
+  list.push(item);
+  await write("sync", CUSTOM_ENGINES_KEY, list);
+  return item;
+}
+
+/** 删掉一个自定义搜索引擎。 */
+export async function removeCustomEngine(id) {
+  const list = await getCustomEngines();
+  const next = list.filter((item) => item.id !== id);
+  await write("sync", CUSTOM_ENGINES_KEY, next);
+  return next;
+}
+
+/* ------------------------------------------------------------------ *
+ * 界面偏好（背景暗度 / 顶部时钟）
+ * ------------------------------------------------------------------ */
+
+const BG_DIM_KEY = "nk.bg.dim";
+const SHOW_CLOCK_KEY = "nk.clock.show";
+export const DEFAULT_BG_DIM = 0.22;
+
+function clampBgDim(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return DEFAULT_BG_DIM;
+  return Math.min(0.7, Math.max(0, Math.round(n * 100) / 100));
+}
+
+/** 背景暗色遮罩透明度（0 ~ 0.7），默认 0.22。 */
+export async function getBgDim() {
+  const raw = await read("local", BG_DIM_KEY, DEFAULT_BG_DIM);
+  return clampBgDim(raw);
+}
+
+export async function setBgDim(value) {
+  const clamped = clampBgDim(value);
+  await write("local", BG_DIM_KEY, clamped);
+  return clamped;
+}
+
+/** 是否显示顶部极简时钟，默认开启。 */
+export async function getShowClock() {
+  const raw = await read("sync", SHOW_CLOCK_KEY, true);
+  return raw !== false;
+}
+
+export async function setShowClock(show) {
+  const flag = !!show;
+  await write("sync", SHOW_CLOCK_KEY, flag);
+  return flag;
+}
+
+/* ------------------------------------------------------------------ *
+ * 配置导入 / 导出（JSON 备份，不含大体积壁纸原图）
+ * ------------------------------------------------------------------ */
+
+export async function exportConfig() {
+  const [bookmarks, city, searchEngine, customEngines, bgDim, showClock] = await Promise.all([
+    getBookmarks(),
+    getCity(),
+    getSearchEngine(),
+    getCustomEngines(),
+    getBgDim(),
+    getShowClock(),
+  ]);
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    bookmarks,
+    city,
+    searchEngine,
+    customEngines,
+    bgDim,
+    showClock,
+  };
+}
+
+export async function importConfig(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("配置文件格式不对");
+  }
+
+  let applied = 0;
+
+  if (Array.isArray(data.bookmarks)) {
+    const cleaned = [];
+    for (const raw of data.bookmarks) {
+      if (!raw || typeof raw !== "object") continue;
+      const url = normalizeUrl(raw.url);
+      if (!url || !hostOf(url)) continue;
+      const title = String(raw.title || "").trim() || hostOf(url);
+      cleaned.push({
+        id: String(raw.id || newId()),
+        title: title.slice(0, 20),
+        url,
+        color: typeof raw.color === "string" && raw.color ? raw.color : colorForName(title),
+      });
+    }
+    await saveBookmarks(cleaned);
+    applied += 1;
+  }
+
+  if ("city" in data) {
+    await setCity(data.city || "");
+    applied += 1;
+  }
+
+  if (Array.isArray(data.customEngines)) {
+    const cleaned = data.customEngines
+      .filter((e) => e && e.name && typeof e.query === "string" && /^https?:\/\/\S+$/i.test(e.query) && e.query.includes("{q}"))
+      .map((e) => ({
+        id: String(e.id || "c_" + newId()),
+        name: String(e.name).trim().slice(0, 20),
+        query: String(e.query).trim(),
+        mark: String(e.mark || "").trim().slice(0, 2) || String(e.name).trim().slice(0, 1).toUpperCase(),
+        custom: true,
+      }));
+    await write("sync", CUSTOM_ENGINES_KEY, cleaned);
+    applied += 1;
+  }
+
+  if (typeof data.searchEngine === "string") {
+    await setSearchEngine(data.searchEngine);
+    applied += 1;
+  }
+
+  if (data.bgDim !== undefined) {
+    await setBgDim(data.bgDim);
+    applied += 1;
+  }
+
+  if (typeof data.showClock === "boolean") {
+    await setShowClock(data.showClock);
+    applied += 1;
+  }
+
+  if (applied === 0) throw new Error("文件里没有找到可导入的 NKtab 配置");
+  return applied;
+}
+
+/* ------------------------------------------------------------------ *
  * 图片处理
  * ------------------------------------------------------------------ */
 
@@ -577,8 +740,7 @@ function loadImage(src) {
   });
 }
 
-async function drawToDataUrl(dataUrl, maxSide, mime, quality) {
-  const img = await loadImage(dataUrl);
+function renderImageToDataUrl(img, maxSide, mime, quality) {
   if (!img.naturalWidth || !img.naturalHeight) {
     throw new Error("这张图没有尺寸信息");
   }
@@ -593,6 +755,28 @@ async function drawToDataUrl(dataUrl, maxSide, mime, quality) {
   return quality === undefined
     ? canvas.toDataURL(mime)
     : canvas.toDataURL(mime, quality);
+}
+
+async function drawToDataUrl(dataUrl, maxSide, mime, quality) {
+  const img = await loadImage(dataUrl);
+  return renderImageToDataUrl(img, maxSide, mime, quality);
+}
+
+/** 一次读入、一次解码，同时产出原图（必要时缩放）和缩略图。 */
+async function prepareWallpaperPair(file) {
+  const SMALL_ENOUGH = 1.5 * 1024 * 1024; // 1.5MB
+  const MAX_SIDE = 2560;
+
+  const raw = await fileToDataUrl(file);
+  const img = await loadImage(raw);
+
+  const big =
+    file.size <= SMALL_ENOUGH && Math.max(img.naturalWidth, img.naturalHeight) <= MAX_SIDE
+      ? raw
+      : renderImageToDataUrl(img, MAX_SIDE, "image/jpeg", 0.88);
+  const thumb = renderImageToDataUrl(img, 480, "image/jpeg", 0.82);
+
+  return { big, thumb };
 }
 
 /**

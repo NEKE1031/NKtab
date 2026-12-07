@@ -187,7 +187,8 @@ if (!grid) {
 /* ---------- 5. 右边那一栏（浏览历史）的几个 id ---------- */
 
 const panelIds = ["recent-refresh", "recent-filter", "recent-view",
-                  "recent-list", "recent-count", "recent-clear"];
+                  "recent-list", "recent-pager", "recent-prev", "recent-page", "recent-next",
+                  "recent-count", "recent-clear"];
 const missing = panelIds.filter((id) => !byId(id));
 if (missing.length) {
   fail.push(`浏览历史那一栏缺 id：${missing.join("、")} —— newtab.js 抓不到就不工作`);

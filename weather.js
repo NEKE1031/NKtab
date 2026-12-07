@@ -105,6 +105,24 @@ function hourLabel(iso) {
   return m ? `${Number(m[1])}时` : "";
 }
 
+/**
+ * 从 ISO 时间串转成本地 HH:MM（用于「更新时间」）。
+ * 接口返回的 created 可能是带 Z 的 UTC 时间，直接截字符会差时区；
+ * 优先按 Date 转本地时间，解析不了再退回截字符串。
+ */
+function localClockText(iso) {
+  const text = str(iso) || "";
+  if (!text) return "";
+  const ts = Date.parse(text);
+  if (Number.isFinite(ts)) {
+    const d = new Date(ts);
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    return `${hh}:${mm}`;
+  }
+  return text.slice(11, 16);
+}
+
 /** 按和今天的间隔给个「今天 / 明天 / 后天」的名字。 */
 function dayLabel(iso, index) {
   const t = Date.parse(iso);
@@ -258,7 +276,7 @@ export function parseOverview(json) {
     aqiText: str(current.aqiSeverity) || "",
     uv: num(current.uv),
     rainHint: str(weather.nowcasting && weather.nowcasting.taskbarSummary) || "",
-    updated: (str(current.created) || "").slice(11, 16),
+    updated: localClockText(current.created),
     hours,
     days: forecast,
   };

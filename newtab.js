@@ -43,6 +43,15 @@ import {
   ICON_COLORS,
   getSearchEngine,
   setSearchEngine,
+  getCustomEngines,
+  addCustomEngine,
+  removeCustomEngine,
+  getBgDim,
+  setBgDim,
+  getShowClock,
+  setShowClock,
+  exportConfig,
+  importConfig,
 } from "./storage.js";
 
 import { fetchWeather, iconFor, REFRESH_AFTER } from "./weather.js";
@@ -58,19 +67,41 @@ import {
   letterOf,
   loadRecent,
   pickItems,
+  slicePage,
 } from "./history.js";
 
-import { ENGINES, DEFAULT_ENGINE, findEngine, targetFor } from "./search.js";
+import { ENGINES, DEFAULT_ENGINE, allEngines, findEngine, targetFor, validateCustomEngine } from "./search.js";
 
 /* ---------------- 搜索引擎 ---------------- */
 
 let engineId = DEFAULT_ENGINE;   // 当前用的引擎
+let customEngines = [];          // 用户自己加的引擎
 
 /* ---------------- 页面上的元素 ---------------- */
 
 const bg = document.getElementById("bg");
 const grid = document.getElementById("grid");
 const toastEl = document.getElementById("toast");
+
+const clockEl = document.getElementById("clock");
+const clockTimeEl = document.getElementById("clock-time");
+const clockDateEl = document.getElementById("clock-date");
+
+const settingsBtn = document.getElementById("settings-btn");
+const settingsDialog = document.getElementById("settings-dialog");
+const settingsClose = document.getElementById("settings-close");
+const optClock = document.getElementById("opt-clock");
+const cfgExport = document.getElementById("cfg-export");
+const cfgImport = document.getElementById("cfg-import");
+const cfgFile = document.getElementById("cfg-file");
+
+const engineDialog = document.getElementById("engine-dialog");
+const engineForm = document.getElementById("engine-form");
+const engineNameInput = document.getElementById("engine-name");
+const engineQueryInput = document.getElementById("engine-query");
+const engineMarkInput = document.getElementById("engine-mark");
+const engineError = document.getElementById("engine-error");
+const engineCancel = document.getElementById("engine-cancel");
 
 const searchForm = document.getElementById("search-form");
 const searchInput = document.getElementById("search-input");
@@ -89,6 +120,8 @@ const wpAdd = document.getElementById("wp-add");
 const wpClear = document.getElementById("wp-clear");
 const wpClose = document.getElementById("wp-close");
 const wpRestore = document.getElementById("wp-restore");
+const wpDim = document.getElementById("wp-dim");
+const wpDimVal = document.getElementById("wp-dim-val");
 
 const addDialog = document.getElementById("add-dialog");
 const addForm = document.getElementById("add-form");
@@ -136,6 +169,10 @@ const recentRefresh = document.getElementById("recent-refresh");
 const recentFilter = document.getElementById("recent-filter");
 const recentView = document.getElementById("recent-view");
 const recentList = document.getElementById("recent-list");
+const recentPager = document.getElementById("recent-pager");
+const recentPrev = document.getElementById("recent-prev");
+const recentPageEl = document.getElementById("recent-page");
+const recentNext = document.getElementById("recent-next");
 const recentCount = document.getElementById("recent-count");
 const recentClear = document.getElementById("recent-clear");
 const panel = document.querySelector(".panel");   // 整个右侧栏
@@ -163,7 +200,7 @@ searchForm.addEventListener("submit", (event) => {
 
 async function runSearch(query) {
   // 像网址就直接打开，否则用当前选的引擎搜 —— 判断和拼地址都在 search.js 里
-  const target = targetFor(query, engineId);
+  const target = targetFor(query, engineId, customEngines);
   if (!target) return;
 
   openInNewTab(target);          // 先开页面（必须紧跟着点击，不然会被当成弹窗拦掉）
@@ -187,12 +224,14 @@ const SVG_TICK =
   'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<polyline points="20 6 9 17 4 12"></polyline></svg>';
 
-/** 把菜单里那几项建出来（只建一次，之后只改选中态）。 */
+/** 把菜单里那几项建出来（内置引擎 + 自定义引擎 + 底部添加入口）。 */
 function buildEngineMenu() {
   const frag = document.createDocumentFragment();
 
-  for (const engine of ENGINES) {
+  for (const engine of allEngines(customEngines)) {
     const item = document.createElement("li");
+    if (engine.custom) item.className = "engine-menu__row";
+
     const button = document.createElement("button");
     button.type = "button";
     button.className = "engine-menu__item";
@@ -213,15 +252,35 @@ function buildEngineMenu() {
 
     button.append(mark, name, tick);
     item.append(button);
+
+    if (engine.custom) {
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "engine-menu__del";
+      del.dataset.engineDel = engine.id;
+      del.textContent = "×";
+      del.title = `删除「${engine.name}」`;
+      del.setAttribute("aria-label", `删除搜索引擎 ${engine.name}`);
+      item.append(del);
+    }
+
     frag.append(item);
   }
+
+  const addRow = document.createElement("li");
+  const addBtn = document.createElement("button");
+  addBtn.type = "button";
+  addBtn.className = "engine-menu__add";
+  addBtn.textContent = "＋ 添加引擎";
+  addRow.append(addBtn);
+  frag.append(addRow);
 
   engineMenu.replaceChildren(frag);
 }
 
 /** 把菜单和按钮画成「当前用的是哪个引擎」。 */
 function paintEngine() {
-  const engine = findEngine(engineId) || findEngine(DEFAULT_ENGINE);
+  const engine = findEngine(engineId, customEngines) || findEngine(DEFAULT_ENGINE);
   // 按钮上只放一个记号（G / 百 / 哔），全名挂在 title 和 aria-label 上
   engineLabel.textContent = engine.mark;
   engineBtn.title = `搜索引擎：${engine.name}`;
@@ -249,7 +308,7 @@ function hideEngineMenu() {
 
 /** 换一个引擎：记下来，下次打开还是它。 */
 async function chooseEngine(id) {
-  if (!findEngine(id)) return;
+  if (!findEngine(id, customEngines)) return;
   engineId = id;
   paintEngine();
   hideEngineMenu();
@@ -257,14 +316,68 @@ async function chooseEngine(id) {
   await setSearchEngine(id);
 }
 
+function openEngineDialog() {
+  hideEngineMenu();
+  engineForm.reset();
+  engineError.hidden = true;
+  engineDialog.showModal();
+  engineNameInput.focus();
+}
+
+async function deleteCustomEngine(id) {
+  customEngines = await removeCustomEngine(id);
+  if (engineId === id) {
+    engineId = DEFAULT_ENGINE;
+    await setSearchEngine(engineId);
+  }
+  buildEngineMenu();
+  paintEngine();
+  toast("已删除自定义搜索引擎");
+}
+
 function initEnginePicker() {
   buildEngineMenu();
 
   // 菜单是 <ul>，点哪一项都通过冒泡在这里收口，不用给每项各挂一个监听
   engineMenu.addEventListener("click", (event) => {
+    const add = event.target.closest(".engine-menu__add");
+    if (add) {
+      openEngineDialog();
+      return;
+    }
+
+    const del = event.target.closest(".engine-menu__del");
+    if (del && del.dataset.engineDel) {
+      deleteCustomEngine(del.dataset.engineDel).catch(() => {});
+      return;
+    }
+
     const button = event.target.closest(".engine-menu__item");
     if (!button) return;
     chooseEngine(button.dataset.engine).catch(() => {});
+  });
+
+  engineCancel.addEventListener("click", () => engineDialog.close());
+
+  engineForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const checked = validateCustomEngine({
+      name: engineNameInput.value,
+      query: engineQueryInput.value,
+      mark: engineMarkInput.value,
+    });
+    if (!checked.ok) {
+      engineError.textContent = checked.error;
+      engineError.hidden = false;
+      return;
+    }
+
+    const created = await addCustomEngine(checked.engine);
+    customEngines = await getCustomEngines();
+    buildEngineMenu();
+    engineDialog.close();
+    await chooseEngine(created.id);
+    toast(`已添加「${created.name}」`);
   });
 
   // 按下按钮那一瞬间 input 会先失焦（blur 会收菜单），所以按下就切换，
@@ -941,11 +1054,15 @@ async function firstUsableBuiltin() {
 
 /**
  * 把存着的值变成真正能塞进 CSS 的地址。
- * 内置的那张要转成 chrome-extension://... 开头，自己加的本来就是一句话很长的那种文本。
+ *   - builtin:xxx    -> chrome-extension://...
+ *   - data: / http:  -> 旧版直接存的原图或外部地址，兼容照常显示
+ *   - 其他           -> 用户壁纸库里的 id，按 id 去读原图（不再把原图重复存两份）
  */
-function resolveWallpaperUrl(value) {
-  if (!isBuiltinWallpaper(value)) return value;
-  return builtinFileUrl(value);
+async function resolveWallpaperUrl(value) {
+  if (!value) return "";
+  if (isBuiltinWallpaper(value)) return builtinFileUrl(value);
+  if (value.startsWith("data:") || value.includes("://")) return value;
+  return await getWallpaperImage(value);
 }
 
 async function applyWallpaper() {
@@ -959,9 +1076,30 @@ async function applyWallpaper() {
     await setWallpaper(value);
   }
 
-  const url = value ? resolveWallpaperUrl(value) : "";
+  currentWallpaper = value;
+  const url = await resolveWallpaperUrl(value);
   bg.style.backgroundImage = url ? `url("${url}")` : "";
 }
+
+/** 更新页面背景暗度遮罩，并同步壁纸库里的滑条。 */
+function paintBgDim(dim) {
+  const pct = Math.round(dim * 100);
+  bg.style.setProperty("--bg-dim", String(dim));
+  wpDim.value = String(pct);
+  wpDimVal.textContent = `${pct}%`;
+}
+
+async function applyBgDim() {
+  paintBgDim(await getBgDim());
+}
+
+wpDim.addEventListener("input", () => {
+  paintBgDim(Number(wpDim.value) / 100);
+});
+
+wpDim.addEventListener("change", () => {
+  setBgDim(Number(wpDim.value) / 100).catch(() => {});
+});
 
 wallpaperBtn.addEventListener("click", openWallpaperDialog);
 
@@ -1012,13 +1150,15 @@ async function renderWallpaperLibrary() {
   for (const item of BUILTIN_WALLPAPERS) {
     // 文件不在的也跳过 —— 发布包里没有 wallpapers/ 时，这一整排本来就不该出现
     if (hidden.includes(item.id) || !usable.get(item.id)) continue;
-    const url = resolveWallpaperUrl(item.id);
+    const url = builtinFileUrl(item.id);
     wpGrid.append(makeWallpaperCard(item.id, item.name, url));
   }
 
-  for (const item of await getWallpaperLibrary()) {
-    wpGrid.append(makeWallpaperCard(item.id, item.name, await getWallpaperThumb(item.id)));
-  }
+  const library = await getWallpaperLibrary();
+  const thumbs = await Promise.all(library.map((item) => getWallpaperThumb(item.id)));
+  library.forEach((item, index) => {
+    wpGrid.append(makeWallpaperCard(item.id, item.name, thumbs[index]));
+  });
 
   // 有被收起来、而且文件还在的，才显示「还回来」那个按钮
   wpRestore.hidden = hidden.filter((id) => usable.get(id)).length === 0;
@@ -1082,22 +1222,19 @@ function makeWallpaperCard(id, name, thumbUrl) {
   return card;
 }
 
-/** 换成这一张。自己加的图要先把它那张原图读出来。 */
+/** 换成这一张。统一按 id 存进 nk.wallpaper，避免把大原图重复存两份，选中态也能对上。 */
 async function useWallpaper(id) {
-  let value = id;
-
   if (!isBuiltinWallpaper(id)) {
     const image = await getWallpaperImage(id);
     if (!image) {
       toast("这张图找不到了，重新加一张吧");
       return;
     }
-    value = image;
   }
 
-  await setWallpaper(value);
+  await setWallpaper(id);
   await applyWallpaper();
-  currentWallpaper = value;
+  currentWallpaper = id;
   await renderWallpaperLibrary();
   toast("背景已换好");
 }
@@ -1416,6 +1553,7 @@ function toast(message) {
 
 let recentItems = [];        // 读回来的全部条目（已排好序、清洗过）
 let recentKeyword = "";      // 过滤框里打了什么
+let recentPage = 1;          // 当前在第几页（从 1 开始）
 let recentState = "idle";    // idle / ok / no-api / error
 
 /** 读不到历史时显示什么。no-api 和 error 是两种不同的毛病，别合成一句。 */
@@ -1468,6 +1606,13 @@ function paintRecentRow(item) {
   text.append(title, meta);
   hit.append(avatar, text);
 
+  const pin = document.createElement("button");
+  pin.type = "button";
+  pin.className = "recent__pin";
+  pin.textContent = "＋";
+  pin.title = "加入首页色块";
+  pin.setAttribute("aria-label", "加入首页色块");
+
   const del = document.createElement("button");
   del.type = "button";
   del.className = "recent__del";
@@ -1475,15 +1620,16 @@ function paintRecentRow(item) {
   del.title = "从历史记录里删掉这条";
   del.setAttribute("aria-label", "删掉这条历史记录");
 
-  row.append(hit, del);
+  row.append(hit, pin, del);
   return row;
 }
 
-/** 把现在的 recentItems 和过滤词画出来。 */
+/** 把现在的 recentItems、过滤词和当前页画出来。 */
 function paintRecent() {
   const matched = recentState === "ok" ? pickItems(recentItems, recentKeyword) : [];
-  // 只摆最近几条；过滤的时候也一样，找到的多就摆前面几条，底下写清一共几条。
-  const shown = matched.slice(0, RECENT_SHOWN);
+  const paged = slicePage(matched, recentPage, RECENT_SHOWN);
+  recentPage = paged.page;
+  const shown = paged.items;
   const frag = document.createDocumentFragment();
 
   if (recentState !== "ok") {
@@ -1502,15 +1648,28 @@ function paintRecent() {
 
   recentList.replaceChildren(frag);
 
+  const showPager = recentState === "ok" && paged.totalPages > 1;
+  recentPager.hidden = !showPager;
+  recentPageEl.textContent = `${paged.page} / ${paged.totalPages}`;
+  recentPrev.disabled = !paged.hasPrev;
+  recentNext.disabled = !paged.hasNext;
+
   if (recentState !== "ok") {
     recentCount.textContent = "";
-  } else if (!recentKeyword) {
-    recentCount.textContent = `最近 ${shown.length} 条`;
-  } else if (matched.length > shown.length) {
-    recentCount.textContent = `${shown.length} / ${matched.length} 条`;
-  } else {
+  } else if (recentKeyword) {
     recentCount.textContent = `找到 ${matched.length} 条`;
+  } else if (paged.totalPages > 1) {
+    recentCount.textContent = `共 ${matched.length} 条`;
+  } else {
+    recentCount.textContent = `最近 ${shown.length} 条`;
   }
+}
+
+/** 翻页：delta 是 -1（上一页）或 +1（下一页）。 */
+function goRecentPage(delta) {
+  recentPage += delta;
+  paintRecent();
+  if (recentView) recentView.scrollTop = 0;
 }
 
 /** 读一遍历史记录再重画。刷新按钮和打开页面都走这里。 */
@@ -1518,6 +1677,7 @@ async function refreshRecent() {
   const result = await loadRecent({ max: MAX_ITEMS });
   recentState = result.ok ? "ok" : result.reason || "error";
   recentItems = result.ok ? result.items : [];
+  recentPage = 1;
   if (!result.ok && result.message) console.warn("读历史记录失败：", result.message);
   paintRecent();
 }
@@ -1577,9 +1737,35 @@ async function clearRecent() {
   toast(ok ? "浏览历史清空了" : "没清掉，再试一次");
 }
 
+/** 把历史里的某一条加入首页色块（已有同网址就提示，不重复加）。 */
+async function pinRecent(row) {
+  const url = row.dataset.url;
+  if (!url) return;
+  const item = recentItems.find((entry) => entry.url === url);
+  const title = item ? entryTitle(item) : hostOf(url) || url;
+
+  const existing = await getBookmarks();
+  const norm = normalizeUrl(url).replace(/\/+$/, "").toLowerCase();
+  if (existing.some((b) => normalizeUrl(b.url).replace(/\/+$/, "").toLowerCase() === norm)) {
+    toast("首页里已经有这个网站了");
+    return;
+  }
+
+  await addBookmark(title.slice(0, 20), url);
+  await renderGrid();
+  toast(`已将「${title.slice(0, 12)}」加入首页`);
+}
+
 function initRecent() {
-  // 点列表里的东西：删除键优先，剩下的才是「打开」
+  // 点列表里的东西：加入色块 / 删除键优先，剩下的才是「打开」
   recentList.addEventListener("click", (event) => {
+    const pin = event.target.closest(".recent__pin");
+    if (pin) {
+      const row = pin.closest(".recent__item");
+      if (row) pinRecent(row).catch(() => {});
+      return;
+    }
+
     const del = event.target.closest(".recent__del");
     if (del) {
       const row = del.closest(".recent__item");
@@ -1593,11 +1779,34 @@ function initRecent() {
     if (row && row.dataset.url) openInNewTab(row.dataset.url);
   });
 
-  // 过滤是纯本地筛选，不重新读历史
+  // 过滤是纯本地筛选，不重新读历史；换了词就回到第一页
   recentFilter.addEventListener("input", () => {
     recentKeyword = recentFilter.value;
+    recentPage = 1;
     paintRecent();
   });
+
+  recentPrev.addEventListener("click", () => {
+    if (!recentPrev.disabled) goRecentPage(-1);
+  });
+
+  recentNext.addEventListener("click", () => {
+    if (!recentNext.disabled) goRecentPage(1);
+  });
+
+  // 焦点在历史栏内（且不在过滤输入框里）时，支持键盘 ← / → 翻页
+  if (panel) {
+    panel.addEventListener("keydown", (event) => {
+      if (event.target === recentFilter) return;
+      if (event.key === "ArrowLeft" && !recentPrev.disabled) {
+        event.preventDefault();
+        goRecentPage(-1);
+      } else if (event.key === "ArrowRight" && !recentNext.disabled) {
+        event.preventDefault();
+        goRecentPage(1);
+      }
+    });
+  }
 
   recentRefresh.addEventListener("click", () => {
     refreshRecent();
@@ -1610,15 +1819,102 @@ function initRecent() {
   return refreshRecent();
 }
 
+/* ---------------- 顶部极简时钟 ---------------- */
+
+const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
+let clockTimer = 0;
+
+function paintClock() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  clockTimeEl.textContent = `${hh}:${mm}`;
+  clockDateEl.textContent = `${now.getMonth() + 1}月${now.getDate()}日 星期${WEEKDAYS[now.getDay()]}`;
+}
+
+function applyClock(show) {
+  const on = !!show;
+  clockEl.hidden = !on;
+  optClock.checked = on;
+  window.clearInterval(clockTimer);
+  clockTimer = 0;
+  if (on) {
+    paintClock();
+    clockTimer = window.setInterval(paintClock, 15000);
+  }
+}
+
+async function initClock() {
+  applyClock(await getShowClock());
+}
+
+/* ---------------- 设置与配置导入 / 导出 ---------------- */
+
+settingsBtn.addEventListener("click", async () => {
+  optClock.checked = await getShowClock();
+  if (!settingsDialog.open) settingsDialog.showModal();
+});
+
+settingsClose.addEventListener("click", () => settingsDialog.close());
+
+optClock.addEventListener("change", async () => {
+  const on = await setShowClock(optClock.checked);
+  applyClock(on);
+});
+
+cfgExport.addEventListener("click", async () => {
+  try {
+    const data = await exportConfig();
+    const text = JSON.stringify(data, null, 2);
+    const blob = new Blob([text], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const today = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `nktab-backup-${today}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast("配置已导出");
+  } catch (error) {
+    console.error(error);
+    toast("导出失败");
+  }
+});
+
+cfgImport.addEventListener("click", () => cfgFile.click());
+
+cfgFile.addEventListener("change", async () => {
+  const file = cfgFile.files && cfgFile.files[0];
+  cfgFile.value = "";
+  if (!file) return;
+
+  try {
+    const raw = await file.text();
+    const parsed = JSON.parse(raw);
+    await importConfig(parsed);
+    await Promise.all([
+      renderGrid(),
+      restoreSearchEngine(),
+      applyBgDim(),
+      initClock(),
+      initWeather(),
+    ]);
+    settingsDialog.close();
+    toast("配置已导入并生效");
+  } catch (error) {
+    console.error(error);
+    toast((error && error.message) || "导入失败，请确认是有效的 JSON 备份文件");
+  }
+});
 
 /* ---------------- 启动 ---------------- */
 
 async function start() {
-  await applyWallpaper();
+  await Promise.all([applyWallpaper(), applyBgDim(), initClock()]);
   await Promise.all([renderGrid(), refreshHistory()]);
   initRecent().catch((error) => console.error(error));   // 右边那一栏，读一次浏览器历史
   initWeather().catch((error) => console.error(error));  // 天气自己在后台拿，不挡着页面能用
-  await restoreSearchEngine();                           // 上次选的搜索引擎
+  await restoreSearchEngine();                           // 上次选的搜索引擎（含自定义）
   searchInput.focus();     // 打开新标签页就能直接打字
 }
 
@@ -1627,10 +1923,12 @@ async function refreshHistory() {
   searchHistory = await getSearchHistory();
 }
 
-/** 把上次选的搜索引擎读回来画上；没存过就保持默认的必应。 */
+/** 把自定义引擎和上次选的搜索引擎读回来画上；没存过就保持默认的必应。 */
 async function restoreSearchEngine() {
+  customEngines = await getCustomEngines();
+  buildEngineMenu();
   const saved = await getSearchEngine();
-  if (findEngine(saved)) engineId = saved;
+  engineId = findEngine(saved, customEngines) ? saved : DEFAULT_ENGINE;
   paintEngine();
 }
 

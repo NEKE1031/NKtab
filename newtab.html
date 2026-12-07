@@ -15,6 +15,12 @@
 
   <main class="stage">
 
+    <!-- 顶部极简时钟（可在设置里开关） -->
+    <header class="clock" id="clock" hidden>
+      <div class="clock__time" id="clock-time"></div>
+      <div class="clock__date" id="clock-date"></div>
+    </header>
+
     <!-- 搜索框：打字回车，用左边那个图标选中的引擎搜索（新开一个标签页）；
          看着像网址就直接打开，不经过搜索引擎 -->
     <form class="search" id="search-form" autocomplete="off">
@@ -121,9 +127,28 @@
         <input class="recent__filter" id="recent-filter" type="text" placeholder="在历史里找"
                spellcheck="false" autocomplete="off" aria-label="在历史记录里查找">
 
-        <!-- 列表：按天分组（今天 / 昨天 / 10月30日），长了自己滚 -->
+        <!-- 列表：按天分组（今天 / 昨天 / 10月30日），每页 6 条 -->
         <div class="panel__view" id="recent-view">
           <ul class="recent" id="recent-list"></ul>
+        </div>
+
+        <!-- 翻页栏：超过一页时显示，可点上一页 / 下一页 -->
+        <div class="recent__pager" id="recent-pager" hidden>
+          <button class="recent__page-btn" id="recent-prev" type="button" title="上一页"
+                  aria-label="上一页">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+          <span class="recent__page-num" id="recent-page">1 / 1</span>
+          <button class="recent__page-btn" id="recent-next" type="button" title="下一页"
+                  aria-label="下一页">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </button>
         </div>
 
         <!-- 底下一行：一共几条 + 全清（要点两下才真删） -->
@@ -137,7 +162,16 @@
 
   </main>
 
-  <!-- 右下角换背景按钮，平时半透明，鼠标移上去才明显 -->
+  <!-- 右下角设置与换背景按钮，平时半透明，鼠标移上去才明显 -->
+  <button class="settings-btn" id="settings-btn" type="button" title="设置与配置备份">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="3"></circle>
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+    </svg>
+    <span>设置</span>
+  </button>
+
   <button class="wallpaper-btn" id="wallpaper-btn" type="button" title="换背景图片">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -267,10 +301,70 @@
 
       <div class="wp__grid" id="wp-grid"></div>
 
+      <label class="wp__dim">
+        <span>背景暗度</span>
+        <input type="range" class="wp__range" id="wp-dim" min="0" max="70" value="22">
+        <span class="wp__dim-val" id="wp-dim-val">22%</span>
+      </label>
+
       <div class="dialog__actions">
         <button type="button" class="btn" id="wp-restore" hidden>还回收起来的那几张</button>
         <button type="button" class="btn" id="wp-clear">不用背景图</button>
         <button type="button" class="btn btn--primary" id="wp-close">关闭</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 添加自定义搜索引擎 -->
+  <dialog class="dialog dialog--narrow" id="engine-dialog">
+    <form id="engine-form">
+      <h2 class="dialog__title">添加搜索引擎</h2>
+
+      <label class="field">
+        <span>名称</span>
+        <input id="engine-name" type="text" maxlength="20" placeholder="例如：GitHub" required>
+      </label>
+
+      <label class="field">
+        <span>搜索地址（用 {q} 代替关键词）</span>
+        <input id="engine-query" type="text" placeholder="https://github.com/search?q={q}" required>
+      </label>
+
+      <label class="field">
+        <span>图标记号（可选，1~2 字）</span>
+        <input id="engine-mark" type="text" maxlength="2" placeholder="留空自动取首字">
+      </label>
+
+      <p class="dialog__error" id="engine-error" hidden></p>
+
+      <div class="dialog__actions">
+        <button type="button" class="btn" id="engine-cancel">取消</button>
+        <button type="submit" class="btn btn--primary">添加</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 设置与配置备份 -->
+  <dialog class="dialog dialog--narrow" id="settings-dialog">
+    <div class="wp">
+      <h2 class="dialog__title">设置</h2>
+
+      <label class="setting-row">
+        <span>显示顶部时钟</span>
+        <input type="checkbox" id="opt-clock">
+      </label>
+
+      <div class="setting-block">
+        <span class="form-block__label">配置备份（网站色块、城市、搜索引擎与偏好）</span>
+        <div class="setting-btns">
+          <button type="button" class="btn btn--small" id="cfg-export">导出 JSON</button>
+          <button type="button" class="btn btn--small" id="cfg-import">导入 JSON</button>
+        </div>
+        <input type="file" id="cfg-file" accept=".json,application/json" hidden>
+      </div>
+
+      <div class="dialog__actions">
+        <button type="button" class="btn btn--primary" id="settings-close">关闭</button>
       </div>
     </div>
   </dialog>

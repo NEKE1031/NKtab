@@ -16,16 +16,13 @@
 export const MAX_ITEMS = 200;
 
 /**
- * 面板上一次只摆几条。
+ * 面板上一页摆几条。
  *
- * 这一栏又高又窄，摆多了得一直滚，翻起来还不如直接开 edge://history；
- * 只摆最近几条，扫一眼就够。想看更早的就在过滤框里打两个字 ——
- * 过滤是在读回来的 MAX_ITEMS 条里找，所以第 7 条以后也照样找得到。
+ * 这一栏又高又窄，一页摆 6 条刚好不用一直滚；
+ * 想看更早的可以直接点底部翻页，或者在过滤框里打两个字 ——
+ * 过滤和翻页都是在读回来的 MAX_ITEMS 条里做，第 7 条以后都能翻得到。
  */
 export const RECENT_SHOWN = 6;
-
-/** 一天多少毫秒，「昨天」那一步要用。 */
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * 只保留这几种协议。
@@ -206,6 +203,29 @@ export function pickItems(items, keyword) {
     const hay = `${entryTitle(item)} ${item.host || ""} ${item.url || ""}`.toLowerCase();
     return words.every((word) => hay.includes(word));
   });
+}
+
+/**
+ * 分页切片。
+ *
+ * 页码从 1 开始，越界会自动夹回 [1, totalPages]：
+ * 比如删掉最后一页的最后一条后，页码会自然退回上一页，不会留一页空白。
+ */
+export function slicePage(items, page = 1, pageSize = RECENT_SHOWN) {
+  const list = Array.isArray(items) ? items : [];
+  const size = Math.max(1, Math.floor(Number(pageSize) || RECENT_SHOWN));
+  const total = list.length;
+  const totalPages = Math.max(1, Math.ceil(total / size));
+  const current = Math.min(Math.max(1, Math.floor(Number(page) || 1)), totalPages);
+  const start = (current - 1) * size;
+  return {
+    items: list.slice(start, start + size),
+    page: current,
+    totalPages,
+    total,
+    hasPrev: current > 1,
+    hasNext: current < totalPages,
+  };
 }
 
 /* ---------------- 跟浏览器打交道 ---------------- */
